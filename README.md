@@ -2,10 +2,10 @@
 
 **A memory-safe, memcached-compatible in-memory cache server, written in Rust.**
 
-Molt is a from-scratch Rust implementation of the memcached server. It keeps the
-protocol and the data model that thousands of applications already depend on,
-and replaces the C implementation with a safe, observable and benchmarked
-engine.
+Molt is an independent, memory-safe in-memory cache server written in Rust,
+compatible with the memcached protocol. It keeps the protocol and the data
+model that thousands of applications already depend on, and brings its own
+safe, observable and benchmarked engine.
 
 > **Status: early scaffold.** The text-protocol parser, a reference store and a
 > working TCP server are in place. The full plan lives in
@@ -13,16 +13,16 @@ engine.
 
 ## Why "Molt"?
 
-Crabs molt to shed an old shell and grow a new one. Molt does the same for a
-cache server: the proven memcached wire protocol stays, the implementation gets
-a new shell.
+Crabs molt to shed an old shell and grow a new one. Molt is a fresh, original
+Rust implementation that honors the familiar memcached wire protocol while
+growing its own design.
 
 ## Goals
 
 - **Compatible** — speak the memcached text protocol and match its observable
   behaviour (expiration, CAS, `noreply`, error strings, stats).
 - **Memory safe** — `#![forbid(unsafe_code)]` across the workspace.
-- **Fast** — benchmarked against upstream memcached with
+- **Fast** — benchmarked against memcached with
   `memtier_benchmark`; no throughput or tail-latency regression is accepted
   silently.
 - **Observable** — memcached-compatible `stats`, structured tracing and a

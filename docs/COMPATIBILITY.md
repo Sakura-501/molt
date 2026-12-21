@@ -1,7 +1,7 @@
 # Compatibility
 
-The compatibility target is **memcached 1.6.x**. The upstream protocol
-document (`doc/protocol.txt`) and the upstream test suite are the source of
+The compatibility target is **memcached 1.6.x**. The memcached protocol
+document (`doc/protocol.txt`) and the official test suite are the source of
 truth; this file tracks what Molt covers.
 
 Legend: ✅ implemented · 🟡 partial · ⬜ planned · ❌ not planned
@@ -55,7 +55,7 @@ Legend: ✅ implemented · 🟡 partial · ⬜ planned · ❌ not planned
 
 ## Semantics
 
-| Topic | Upstream behaviour | Molt |
+| Topic | memcached behaviour | Molt |
 | --- | --- | --- |
 | Key length | max 250 bytes | ✅ enforced |
 | Key bytes | opaque; no spaces/control bytes | ✅ enforced |
@@ -72,7 +72,7 @@ Legend: ✅ implemented · 🟡 partial · ⬜ planned · ❌ not planned
 
 ## Error strings
 
-| Situation | Upstream | Molt |
+| Situation | memcached | Molt |
 | --- | --- | --- |
 | Unknown command | `ERROR` | ✅ `ERROR` |
 | Malformed line | `CLIENT_ERROR bad command line format` | ✅ same |
@@ -122,9 +122,9 @@ statistics, `settings`.
 
 ## How compatibility is verified
 
-1. Upstream text-protocol tests, adapted into `tests/`.
+1. Official memcached text-protocol tests, adapted into `tests/`.
 2. `memcapable` (libmemcached) against a running Molt.
-3. Differential harness: the same command stream is sent to upstream
-   memcached and Molt; responses are compared after normalizing
+3. Differential harness: the same command stream is sent to memcached
+   and Molt; responses are compared after normalizing
    `version`, `pid`, `uptime` and other volatile fields.
 4. Real client libraries in CI.

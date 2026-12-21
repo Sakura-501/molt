@@ -1,8 +1,7 @@
 # Testing strategy
 
 Compatibility is the product, so it has to be verified rather than assumed.
-Molt combines classical tests with differential testing against upstream
-memcached.
+Molt combines classical tests with differential testing against memcached.
 
 ## Test pyramid
 
@@ -12,7 +11,7 @@ memcached.
 | Property | Invariants hold for arbitrary input | `proptest` |
 | Model | Store behaves like a simple reference model | custom harness |
 | Integration | Server + parser + store speak the protocol | `tokio::io::duplex` |
-| Differential | Molt matches upstream memcached | custom harness |
+| Differential | Molt matches memcached | custom harness |
 | Client | Real clients work unmodified | language-specific CI |
 | Fuzz | No panic/hang on hostile input | `cargo-fuzz` |
 | Load / soak | Performance and memory stay stable | `memtier_benchmark` |
@@ -39,7 +38,7 @@ eviction, expiry and append/prepend.
 
 Design:
 
-1. Start upstream memcached on port A and Molt on port B with equivalent
+1. Start memcached on port A and Molt on port B with equivalent
    limits (`-m`, `-I`, `-c`).
 2. Generate command streams from:
    - a hand-written corpus of edge cases (empty values, max key length,

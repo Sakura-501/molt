@@ -1,11 +1,12 @@
 # Benchmarking
 
-The goal is not to win a micro-benchmark, but to show that a safe rewrite does
-not cost throughput or tail latency, and to explain every difference.
+The goal is not to win a micro-benchmark, but to show that a memory-safe Rust
+implementation does not cost throughput or tail latency, and to explain every
+difference.
 
 ## Principles
 
-1. Same machine, same client, same workload for upstream and Molt.
+1. Same machine, same client, same workload for memcached and Molt.
 2. Pin versions: memcached, rustc, memtier, OS.
 3. Warm up before measuring; run at least 3 rounds and report the median.
 4. Report the full distribution (`p50`, `p99`, `p999`), not just averages.
@@ -63,9 +64,9 @@ memtier_benchmark -s 127.0.0.1 -p 11211 -t 4 -c 50 -P memcache_text \
 
 | Metric | Target |
 | --- | --- |
-| Throughput, read-heavy | ≥ 100% of upstream (stretch: 110%) |
-| p99 latency | ≤ upstream + 10% |
-| RSS for the same item set | ≤ upstream + 15% |
+| Throughput, read-heavy | ≥ 100% of memcached (stretch: 110%) |
+| p99 latency | ≤ memcached + 10% |
+| RSS for the same item set | ≤ memcached + 15% |
 | 24h soak | flat RSS, no latency drift |
 
 If a target is missed, the report must include the bottleneck analysis

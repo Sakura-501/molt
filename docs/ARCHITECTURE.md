@@ -131,7 +131,7 @@ Target: segmented LRU (SLRU) per shard.
 - The list is index-based (`Vec<Node>` plus `prev`/`next` indices) to stay
   `unsafe`-free with O(1) updates.
 
-Hit ratio is compared against upstream memcached on the same access trace.
+Hit ratio is compared against memcached on the same access trace.
 
 ## Expiration
 
@@ -157,11 +157,11 @@ Hit ratio is compared against upstream memcached on the same access trace.
 | --- | --- | --- |
 | 001 | tokio for I/O | Mature, multi-threaded, ubiquitous; no need for a custom reactor |
 | 002 | Sharded `Mutex` store | Simple invariants, short critical sections; benchmark against actor model later |
-| 003 | `forbid(unsafe_code)` | The point of the rewrite; rules out custom allocators that need raw pointers |
+| 003 | `forbid(unsafe_code)` | The point of a memory-safe implementation; rules out custom allocators that need raw pointers |
 | 004 | `Bytes` for keys and values | Zero-copy slicing from the read buffer; cheap clones for responses |
 | 005 | Index-based structures (`Slab`, linked list) | Stable handles and O(1) removal without unsafe |
-| 006 | SLRU instead of upstream LRU | Better scan resistance; must be validated on real traces |
-| 007 | Differential testing against upstream | The only reliable way to pin down compatibility quirks |
+| 006 | SLRU instead of a classic LRU | Better scan resistance; must be validated on real traces |
+| 007 | Differential testing against memcached | The only reliable way to pin down compatibility quirks |
 
 ## Current scaffold vs target
 

@@ -1,21 +1,23 @@
 # Molt 项目方案
 
-> **memcached 的 Rust 重写** · 2026–2027 开源比赛参赛方案
+> **Rust 原创实现的 memcached 兼容缓存服务器** · 2026–2027 开源比赛参赛方案
 > 版本 v0.1 · 2026-12-21 · 仓库：<https://github.com/Sakura-501/molt>
 
 ---
 
 ## 0. 摘要
 
-Molt 是一个从零开始、用 Rust 实现的 memcached 兼容内存缓存服务器。它保留 memcached
-已经被成千上万应用依赖的**线协议与数据模型**，替换掉原来的 C 实现，目标是做到：
+Molt 是一个用 Rust 原创实现的 memcached 兼容内存缓存服务器。它遵循 memcached
+已被成千上万应用依赖的**线协议与数据模型**，并在此基础上构建自己的存储引擎、
+并发模型与可观测性，目标是做到：
 
 - **协议兼容**：先文本协议，后二进制协议，行为与 memcached 1.6.x 对齐；
 - **内存安全**：整个工作区 `#![forbid(unsafe_code)]`；
-- **性能可对标**：用 `memtier_benchmark` 与上游 memcached 做同机对比，吞吐与尾延迟都有量化验收；
+- **性能可对标**：用 `memtier_benchmark` 与 memcached 做同机对比，吞吐与尾延迟都有量化验收；
 - **可观测、可测试**：兼容的 `stats`、结构化日志、差分测试与模糊测试。
 
-项目名 **Molt**：螃蟹蜕壳才能长大，缓存服务器保留旧壳（协议）、换上新壳（Rust 实现）。
+项目名 **Molt**：螃蟹蜕壳才能长大。Molt 以全新的 Rust 实现承载成熟的 memcached
+协议，并在自己的壳里持续演进。
 
 ---
 
@@ -37,7 +39,7 @@ LiveJournal 开发，现由社区维护，采用 BSD-3-Clause 许可。它把数
 - 服务端之间不通信，由客户端做一致性哈希分片；
 - 默认不持久化，重启即失。
 
-### 1.2 为什么值得重写
+### 1.2 为什么值得做一个新的实现
 
 1. **使用面广**：Web 框架（Django、Rails、Laravel、Spring 等）、自托管服务和大厂
    基础设施里都有 memcached 客户端和部署。
@@ -65,7 +67,7 @@ Milestone 0 的初步调研，尚无以「memcached 兼容性 + 同机性能对�
 
 差异化定位：
 
-- 兼容性优先：以 memcached 的协议文档和上游测试为唯一行为标准；
+- 兼容性优先：以 memcached 的协议文档和官方测试为唯一行为标准；
 - 数据说话：每个阶段都有基准对比和兼容性报告；
 - 安全默认：无 `unsafe`、默认只监听回环地址、有资源上限。
 
@@ -75,17 +77,17 @@ Milestone 0 的初步调研，尚无以「memcached 兼容性 + 同机性能对�
 
 ### 2.1 总目标
 
-做一个**能直接替换 memcached** 的 Rust 缓存服务器：现有客户端无需修改即可连接，
-常见工作负载下性能不低于上游，并附带完整的测试、基准与文档。
+做一个**能与现有 memcached 客户端和部署无缝对接**的 Rust 缓存服务器：客户端无需
+修改即可连接，常见工作负载下性能不低于 memcached，并附带完整的测试、基准与文档。
 
 ### 2.2 量化验收指标
 
 | 编号 | 指标 | 验收标准 |
 | --- | --- | --- |
-| G1 | 文本协议兼容 | P0 命令全部实现；上游文本协议测试用例通过率 100% |
-| G2 | 行为兼容 | 过期、CAS、`noreply`、错误字符串、`stats` 关键字段与上游一致 |
+| G1 | 文本协议兼容 | P0 命令全部实现；memcached 官方文本协议测试用例通过率 100% |
+| G2 | 行为兼容 | 过期、CAS、`noreply`、错误字符串、`stats` 关键字段与 memcached 一致 |
 | G3 | 客户端兼容 | 至少 4 种主流客户端（Python、Go、Java、Rust）的集成测试通过 |
-| G4 | 性能 | 读多写少场景吞吐 ≥ 上游 100%；p99 延迟劣化 ≤ 10%；内存占用 ≤ 上游 115% |
+| G4 | 性能 | 读多写少场景吞吐 ≥ memcached 100%；p99 延迟劣化 ≤ 10%；内存占用 ≤ memcached 115% |
 | G5 | 内存安全 | 工作区 `#![forbid(unsafe_code)]`；clippy `-D warnings`；零 panic 路径 |
 | G6 | 质量 | 协议与存储层行覆盖率 ≥ 80%；模糊测试 24 小时无崩溃；浸泡测试 24 小时 RSS 稳定 |
 
@@ -119,7 +121,7 @@ Milestone 0 的初步调研，尚无以「memcached 兼容性 + 同机性能对�
 - `noreply`：抑制响应，但错误处理与连接状态不变；
 - `incr/decr`：按 u64 解析，`incr` 溢出回绕，`decr` 下限为 0，保留 flags 与 TTL；
 - `append/prepend`：忽略 flags/exptime，保留原 TTL；
-- 错误字符串：`ERROR`、`CLIENT_ERROR ...`、`SERVER_ERROR ...` 与上游一致；
+- 错误字符串：`ERROR`、`CLIENT_ERROR ...`、`SERVER_ERROR ...` 与 memcached 一致；
 - 最大 key 250 字节，最大 value 由 `-I` 配置（默认 1 MiB）；
 - 连接关闭语义、半包/粘包、流水线请求。
 
@@ -198,7 +200,7 @@ Item {
 
 **尺寸分级（替代 slab）**
 
-memcached 用 slab 分配器减少碎片。Molt 的方案：
+memcached 使用 slab 分配器来减少碎片；Molt 采用原创的尺寸分级设计：
 
 - 按 2 的幂或几何级数划分 size class；
 - 每类一个 `Slab<Box<[u8]>>` 值池 + 空闲链表；
@@ -213,7 +215,7 @@ M2 先用普通的 `Bytes` 分配跑通语义，M4 再引入尺寸分级并用 R
 - 命中后从 probation 提升到 protected，protected 满时降级回 probation；
 - 淘汰只从 probation 尾部取，避免扫描型流量污染热点；
 - 用索引式侵入链表（`Vec<Node>` + prev/next 下标）实现 O(1)，仍然无 `unsafe`；
-- 与上游 LRU 在同一 trace 上对比命中率。
+- 与 memcached 的 LRU 在同一 trace 上对比命中率。
 
 **过期**
 
@@ -275,9 +277,9 @@ M2 先用普通的 `Bytes` 分配跑通语义，M4 再引入尺寸分级并用 R
    `malloc/free`，并保持内存核算精确。
 3. **分片并发的正确性与性能**：多 key 操作的加锁顺序、`flush_all` 的 epoch
    方案、锁竞争的可观测性。
-4. **淘汰策略可量化**：SLRU 与上游 LRU 在同一 trace 上的命中率、p99 对比。
+4. **淘汰策略可量化**：SLRU 与 memcached 的 LRU 在同一 trace 上的命中率、p99 对比。
 5. **可测试性**：解析器属性测试（任意字节流不 panic）、存储模型测试
-   （参考 `HashMap` 模型对比）、与上游的差分测试。
+   （参考 `HashMap` 模型对比）、与 memcached 的差分测试。
 6. **性能工程**：先用基准定位，再优化；每次优化都保留前后数据。
 
 ---
@@ -288,7 +290,7 @@ M2 先用普通的 `Bytes` 分配跑通语义，M4 再引入尺寸分级并用 R
 
 | 阶段 | 周次 | 交付物 | 验收标准 |
 | --- | --- | --- | --- |
-| **M0 调研与基线** | W1 | 协议笔记、Rust 替代品调研、上游编译、基线压测脚本 | 能跑通上游 memcached + memtier；确认无成熟撞车项目 |
+| **M0 调研与基线** | W1 | 协议笔记、Rust 生态同类项目调研、memcached 编译、基线压测脚本 | 能跑通 memcached + memtier；确认无成熟撞车项目 |
 | **M1 协议层** | W2–W3 | `molt-protocol` 文本协议完整解析 + 单元/属性测试 | P0 命令全覆盖；任意输入不 panic；分片/流水线测试通过 |
 | **M2 存储引擎** | W4–W5 | `molt-core`：TTL、CAS、add/replace、算术、淘汰、统计 | 模型测试通过；内存核算不变量成立 |
 | **M3 端到端服务** | W6–W7 | `molt-server`：TCP、命令执行、响应渲染、集成测试 | 主流客户端可读写；P0 命令端到端通过 |
@@ -309,7 +311,7 @@ M2 先用普通的 `Bytes` 分配跑通语义，M4 再引入尺寸分级并用 R
 | 单元测试 | 解析器、存储语义、算术、过期、淘汰 | `cargo test` |
 | 属性测试 | 任意字节流不 panic；内存核算不变量；键值模型 | `proptest` |
 | 模型测试 | 参考 `HashMap` 模型 vs Store 随机操作序列 | 自研 harness |
-| 差分测试 | 同一命令流分别打给上游 memcached 和 Molt，逐条对比响应 | 自研 Rust/Python 工具 |
+| 差分测试 | 同一命令流分别打给 memcached 和 Molt，逐条对比响应 | 自研 Rust/Python 工具 |
 | 客户端兼容 | Python `pymemcache`、Go `gomemcache`、Java `spymemcached`、Rust `memcache` | 各语言 CI |
 | 官方套件 | libmemcached 的 `memcapable` | `memcapable` |
 | 模糊测试 | 文本/二进制解析器、命令流 | `cargo-fuzz`（nightly） |
@@ -351,7 +353,7 @@ CI：格式、clippy `-D warnings`、全量测试、release 构建；Linux 与 m
 ### 8.4 指标与验收
 
 - 吞吐（ops/s）、p50/p99/p999 延迟、CPU、RSS；
-- 基线：同机上游 memcached 默认配置；
+- 基线：同机 memcached 默认配置；
 - 目标：见 §2.2 G4；
 - 每次优化前后各跑一轮，记录到 `docs/BENCHMARKS.md`。
 
@@ -377,7 +379,7 @@ CI：格式、clippy `-D warnings`、全量测试、release 构建；Linux 与 m
 - `docs/PLAN.md`（本文件）、`ARCHITECTURE.md`、`COMPATIBILITY.md`、`TESTING.md`、
   `BENCHMARKS.md`；
 - 兼容性报告（命令矩阵 + 差分测试结果）；
-- 性能报告（上游 vs Molt，含图表与瓶颈分析）；
+- 性能报告（memcached vs Molt，含图表与瓶颈分析）；
 - 模糊测试语料与结果；
 - 演示脚本与 5/15 分钟讲稿；
 - 参赛材料（报名表、安全承诺书、答辩 PPT）；
