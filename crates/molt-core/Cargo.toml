@@ -1,0 +1,14 @@
+[package]
+name = "molt-core"
+description = "In-memory item store with TTL, CAS and eviction for Molt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+bytes.workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "molt-server"
+description = "TCP server and memcached-compatible front end for Molt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+molt-core.workspace = true
+molt-protocol.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[[bin]]
+name = "molt"
+path = "src/main.rs"

@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+.DS_Store
+
+# fuzzing artifacts (added when the fuzz targets land)
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
+fuzz/coverage
