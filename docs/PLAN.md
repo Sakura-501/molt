@@ -458,16 +458,17 @@ molt/
 - 二进制协议核心 opcode（get/set/add/replace/delete/incr/decr/append/prepend/
   touch/gat/stat/noop/version/quit 及 quiet 变体）；
 - 增量解析、流水线、半包/粘包、`noreply`、错误恢复；
-- `ShardedStore` 分片存储：TTL + 过期堆、O(1) 均摊懒 LRU、CAS、算术、
+- `ShardedStore` 分片存储：TTL + 过期堆、SLRU 分段淘汰、CAS、算术、
   内存核算、无淘汰模式；
 - tokio TCP 服务、memcached 兼容 `stats`（含 `settings`）、CLI 参数、
   连接上限、空闲超时、优雅退出；
+- 自带压测工具 `molt-bench`；
 - 单元测试、属性测试、集成测试、CI、文档、fuzz 目标脚手架。
 
 待实现（按里程碑）：
 
 - meta 协议、`stats items/slabs`、完整错误字符串对齐；
-- SLRU 分段淘汰、尺寸分级内存池、时间轮；
+- 尺寸分级内存池、时间轮；
 - 与 memcached 的差分测试、官方套件、基准报告；
 - SASL/TLS/UDP（P2）。
 

@@ -36,8 +36,9 @@ growing its own design.
 molt/
 ├── crates/
 │   ├── molt-protocol/   incremental memcached wire-protocol parsing
-│   ├── molt-core/       item store: TTL, CAS, arithmetic, eviction
-│   └── molt-server/     TCP front end and the `molt` binary
+│   ├── molt-core/       item store: TTL, CAS, arithmetic, SLRU eviction
+│   ├── molt-server/     TCP front end and the `molt` binary
+│   └── molt-bench/      load generator used for the benchmark numbers
 ├── docs/                plan, architecture, compatibility, testing, benchmarks
 ├── fuzz/                libFuzzer targets for both parsers
 └── .github/workflows/   CI

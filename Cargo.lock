@@ -217,6 +217,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "molt-bench"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "molt-core"
 version = "0.1.0"
 dependencies = [

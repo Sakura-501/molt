@@ -79,6 +79,12 @@ pub enum CasResult {
     NotStored,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Segment {
+    Probation,
+    Protected,
+}
+
 #[derive(Debug)]
 struct Entry {
     value: Bytes,
@@ -86,6 +92,7 @@ struct Entry {
     expires_at: Option<Instant>,
     cas: u64,
     access: u64,
+    segment: Segment,
 }
 
 /// One cache shard.
@@ -96,8 +103,11 @@ pub struct Store {
     used_bytes: usize,
     next_cas: u64,
     access_clock: u64,
-    /// Lazy LRU: (key, access stamp). Stale entries are skipped on eviction.
+    /// Lazy probation LRU: (key, access stamp). Stale entries are skipped.
     lru: VecDeque<(Bytes, u64)>,
+    /// Lazy protected LRU for items that earned a second hit.
+    protected: VecDeque<(Bytes, u64)>,
+    protected_live: usize,
     /// Deadlines for active expiration: (deadline, cas, key). Stale entries are
     /// detected by comparing the CAS.
     expiry: BinaryHeap<Reverse<(Instant, u64, Bytes)>>,
@@ -118,6 +128,8 @@ impl Store {
             next_cas: 0,
             access_clock: 0,
             lru: VecDeque::new(),
+            protected: VecDeque::new(),
+            protected_live: 0,
             expiry: BinaryHeap::new(),
             evictions_enabled,
             stats: Stats::default(),
@@ -152,7 +164,7 @@ impl Store {
 
     pub fn set_max_bytes(&mut self, max_bytes: usize) {
         self.max_bytes = max_bytes;
-        self.evict_to_fit(Instant::now());
+        self.evict_to_fit(Instant::now(), None);
     }
 
     pub fn get(&mut self, key: &[u8]) -> Option<Item> {
@@ -185,7 +197,7 @@ impl Store {
 
         if let Some(item) = item {
             self.stats.get_hits += 1;
-            self.push_lru(key, stamp);
+            self.promote(key, stamp);
             return Some(item);
         }
 
@@ -301,6 +313,7 @@ impl Store {
             expires_at: ttl.map(|ttl| now + ttl),
             cas,
             access: stamp,
+            segment: Segment::Probation,
         };
         if let Some(deadline) = entry.expires_at {
             self.expiry
@@ -309,11 +322,14 @@ impl Store {
 
         if let Some(old) = self.entries.insert(Bytes::copy_from_slice(key), entry) {
             self.used_bytes -= item_size(key.len(), old.value.len());
+            if old.segment == Segment::Protected {
+                self.protected_live = self.protected_live.saturating_sub(1);
+            }
         }
         self.used_bytes += size;
         self.stats.total_items += 1;
-        self.push_lru(key, stamp);
-        self.evict_to_fit(now);
+        self.push_probation(key, stamp);
+        self.evict_to_fit(now, Some(key));
         Some(cas)
     }
 
@@ -365,8 +381,8 @@ impl Store {
             }
         }
         self.used_bytes = self.used_bytes - item_size(key.len(), old_len) + new_size;
-        self.push_lru(key, stamp);
-        self.evict_to_fit(now);
+        self.promote(key, stamp);
+        self.evict_to_fit(now, Some(key));
         Some(cas)
     }
 
@@ -390,7 +406,7 @@ impl Store {
             self.expiry
                 .push(Reverse((deadline, entry.cas, Bytes::copy_from_slice(key))));
         }
-        self.push_lru(key, stamp);
+        self.promote(key, stamp);
         true
     }
 
@@ -444,44 +460,115 @@ impl Store {
                     .push(Reverse((deadline, cas, Bytes::copy_from_slice(key))));
             }
         }
-        self.push_lru(key, stamp);
-        self.evict_to_fit(now);
+        self.promote(key, stamp);
+        self.evict_to_fit(now, Some(key));
         Ok(Some(next))
     }
 
     pub fn flush_all(&mut self) {
         self.entries.clear();
         self.lru.clear();
+        self.protected.clear();
+        self.protected_live = 0;
         self.expiry.clear();
         self.used_bytes = 0;
     }
 
-    fn push_lru(&mut self, key: &[u8], stamp: u64) {
+    fn push_probation(&mut self, key: &[u8], stamp: u64) {
         self.lru.push_back((Bytes::copy_from_slice(key), stamp));
+        self.maybe_compact();
+    }
+
+    /// Record a hit: probation items are promoted to the protected segment,
+    /// protected items merely refresh their position.
+    fn promote(&mut self, key: &[u8], stamp: u64) {
+        match self.entries.get(key).map(|entry| entry.segment) {
+            Some(Segment::Probation) => {
+                if let Some(entry) = self.entries.get_mut(key) {
+                    entry.segment = Segment::Protected;
+                }
+                self.protected_live += 1;
+                self.protected
+                    .push_back((Bytes::copy_from_slice(key), stamp));
+                self.trim_protected();
+            }
+            Some(Segment::Protected) => {
+                self.protected
+                    .push_back((Bytes::copy_from_slice(key), stamp));
+            }
+            None => {}
+        }
+        self.maybe_compact();
+    }
+
+    fn trim_protected(&mut self) {
+        let limit = self.protected_limit();
+        while self.protected_live > limit {
+            if !self.demote_one() {
+                break;
+            }
+        }
+    }
+
+    /// The protected segment holds at most ~80% of the live items.
+    fn protected_limit(&self) -> usize {
+        (self.entries.len() * 4 / 5).max(1)
+    }
+
+    fn demote_one(&mut self) -> bool {
+        while let Some((key, stamp)) = self.protected.pop_front() {
+            let Some(entry) = self.entries.get_mut(&key) else {
+                continue;
+            };
+            if entry.access != stamp || entry.segment != Segment::Protected {
+                continue;
+            }
+            entry.segment = Segment::Probation;
+            self.protected_live = self.protected_live.saturating_sub(1);
+            self.lru.push_back((key, stamp));
+            return true;
+        }
+        false
+    }
+
+    fn maybe_compact(&mut self) {
         let limit = self
             .entries
             .len()
-            .saturating_mul(2)
+            .saturating_mul(3)
             .saturating_add(LRU_SLACK);
-        if self.lru.len() > limit {
+        if self.lru.len() + self.protected.len() > limit {
             self.compact_lru();
         }
     }
 
     fn compact_lru(&mut self) {
-        let lru = std::mem::take(&mut self.lru);
-        self.lru = lru
+        let probation = std::mem::take(&mut self.lru);
+        self.lru = probation
             .into_iter()
             .filter(|(key, stamp)| {
-                self.entries
-                    .get(key)
-                    .is_some_and(|entry| entry.access == *stamp)
+                self.entries.get(key).is_some_and(|entry| {
+                    entry.access == *stamp && entry.segment == Segment::Probation
+                })
+            })
+            .collect();
+
+        let protected = std::mem::take(&mut self.protected);
+        self.protected = protected
+            .into_iter()
+            .filter(|(key, stamp)| {
+                self.entries.get(key).is_some_and(|entry| {
+                    entry.access == *stamp && entry.segment == Segment::Protected
+                })
             })
             .collect();
     }
 
     fn remove(&mut self, key: &[u8]) -> Option<Entry> {
         let entry = self.entries.remove(key)?;
+        if entry.segment == Segment::Protected {
+            self.protected_live = self.protected_live.saturating_sub(1);
+        }
         self.used_bytes -= item_size(key.len(), entry.value.len());
         Some(entry)
     }
@@ -510,31 +597,50 @@ impl Store {
         }
     }
 
-    fn evict_to_fit(&mut self, now: Instant) {
+    fn evict_to_fit(&mut self, now: Instant, protect: Option<&[u8]>) {
         if !self.evictions_enabled {
             return;
         }
         self.purge_expired(now);
         while self.used_bytes > self.max_bytes {
-            if !self.evict_one() {
+            if !self.evict_one(protect) {
                 break;
             }
         }
     }
 
-    fn evict_one(&mut self) -> bool {
+    /// Evict one item, preferring the probation segment. `protect` names the
+    /// item that was just inserted and must not be evicted.
+    fn evict_one(&mut self, protect: Option<&[u8]>) -> bool {
+        let mut deferred = None;
         while let Some((key, stamp)) = self.lru.pop_front() {
-            if self
+            let live = self
                 .entries
                 .get(&key)
-                .is_some_and(|entry| entry.access == stamp)
-            {
-                self.remove(&key);
-                self.stats.evictions += 1;
-                return true;
+                .is_some_and(|entry| entry.access == stamp && entry.segment == Segment::Probation);
+            if !live {
+                continue;
             }
+            if protect == Some(&key[..]) {
+                deferred = Some((key, stamp));
+                continue;
+            }
+            self.remove(&key);
+            self.stats.evictions += 1;
+            if let Some(deferred) = deferred {
+                self.lru.push_front(deferred);
+            }
+            return true;
         }
-        // The lazy queue lost track (should not happen); evict anything.
+        if let Some(deferred) = deferred {
+            self.lru.push_front(deferred);
+        }
+
+        if self.demote_one() {
+            return self.evict_one(protect);
+        }
+
+        // The lazy queues lost track (should not happen); evict anything.
         if let Some(key) = self.entries.keys().next().cloned() {
             self.remove(&key);
             self.stats.evictions += 1;
@@ -914,6 +1020,31 @@ mod tests {
         assert_eq!(stats.curr_items, 2);
         assert_eq!(stats.get_hits, 1);
         assert_eq!(stats.get_misses, 1);
+    }
+
+    #[test]
+    fn protected_items_survive_a_cold_scan() {
+        let capacity = item_size(2, 3) * 10;
+        let mut store = Store::new(capacity);
+        for index in 0..10 {
+            let key = format!("h{index}");
+            assert!(store.set(key.as_bytes(), bytes("aaa"), 0, None).is_some());
+        }
+        // Second access promotes most of the hot set into the protected segment.
+        for index in 0..10 {
+            let key = format!("h{index}");
+            assert!(store.get(key.as_bytes()).is_some());
+        }
+        // A one-pass scan of cold keys must not push out the protected hot set.
+        for index in 0..10 {
+            let key = format!("c{index}");
+            assert!(store.set(key.as_bytes(), bytes("bbb"), 0, None).is_some());
+        }
+        let hot = (0..10)
+            .filter(|index| store.get(format!("h{index}").as_bytes()).is_some())
+            .count();
+        assert!(hot >= 8, "expected at least 8 hot items, kept {hot}");
+        assert!(store.protected_live <= store.protected_limit());
     }
 }
 

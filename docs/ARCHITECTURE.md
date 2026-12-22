@@ -118,17 +118,18 @@ it and the server answers `SERVER_ERROR object too large for cache`.
 
 ## Eviction
 
-Scaffold: linear scan for the least-recently-used entry. This is O(n) per
-eviction and exists only to make the semantics testable.
-
-Target: segmented LRU (SLRU) per shard.
+`Store` implements a segmented LRU per shard: new items enter **probation**,
+a hit promotes them to **protected** (at most ~80% of live items), and eviction
+takes the probation tail. The queues are lazy (stale entries are skipped), so
+updates stay O(1) amortized without `unsafe`.
 
 - New items enter the **probation** segment.
 - A hit promotes to **protected**; when protected is full, its tail is demoted.
 - Eviction takes the probation tail, so a scan of cold keys cannot evict the hot
   set.
-- The list is index-based (`Vec<Node>` plus `prev`/`next` indices) to stay
-  `unsafe`-free with O(1) updates.
+- Both segments are `VecDeque<(key, access stamp)>`; stale entries are skipped
+  and periodically compacted, staying `unsafe`-free with O(1) amortized
+  updates.
 
 Hit ratio is compared against memcached on the same access trace.
 
@@ -168,7 +169,7 @@ Hit ratio is compared against memcached on the same access trace.
 | --- | --- | --- |
 | Protocol | Text P0 + `cas` + binary core, incremental | Meta protocol, full error parity |
 | Store | `ShardedStore` with N `Mutex<Store>` shards | Size classes, SLRU |
-| Eviction | O(1) amortized lazy LRU | Segmented LRU |
+| Eviction | O(1) amortized SLRU (probation + protected) | Tune segment ratio from real traces |
 | Expiry | Lazy + deadline heap | Timer wheel |
 | Stats | memcached-compatible core + `settings` | `items`/`slabs` sections |
 | Tests | Unit, integration, property | + model, differential, fuzz, soak |

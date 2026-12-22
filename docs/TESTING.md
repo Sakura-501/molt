@@ -113,7 +113,7 @@ and fuzz tests matter more than line coverage.
 
 ## Current status
 
-Current: 71 tests pass (19 core including property tests, 21 protocol
-including binary and property tests, 9 configuration, 22 server integration),
-clippy clean. Fuzz targets are scaffolded under `fuzz/`; the differential
-harness and soak tests are still scheduled.
+Current: 75 tests pass (20 core including property tests, 21 protocol
+including binary and property tests, 9 configuration, 22 server integration,
+3 load-generator tests), clippy clean. Fuzz targets are scaffolded under
+`fuzz/`; the differential harness and soak tests are still scheduled.

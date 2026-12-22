@@ -13,23 +13,24 @@ difference.
 5. Keep raw output and scripts under `bench/` so results are reproducible.
 6. An optimization is only accepted with before/after numbers.
 
-## Environment (fill per run)
+## Environment (2026-12-22 run)
 
 | Item | Value |
 | --- | --- |
-| CPU | TBD |
-| Cores / threads | TBD |
-| RAM | TBD |
-| OS / kernel | TBD |
-| rustc | 1.100.1 (scaffold baseline) |
-| memcached | TBD (pin the 1.6.x release) |
-| memtier_benchmark | TBD |
+| CPU | Apple M3 Max |
+| Cores / threads | 16 |
+| RAM | 64 GiB |
+| OS / kernel | macOS (darwin 27.2.0, arm64) |
+| rustc | 1.100.1 |
+| memcached | not installed on the benchmark machine |
+| client | `molt-bench` (this repository) |
 
 ## Tools
 
 - [`memtier_benchmark`](https://github.com/RedisLabs/memtier_benchmark) for
   throughput and latency percentiles;
 - `mc-crusher` (memcached's own load tester);
+- `molt-bench` (this repository) for a quick, dependency-light local run;
 - `hyperfine` for startup/end-to-end smoke comparisons;
 - `criterion` for library micro-benchmarks (parser, hashing, LRU).
 
@@ -74,17 +75,27 @@ If a target is missed, the report must include the bottleneck analysis
 
 ## Results
 
-### Baseline vs Molt (scaffold)
+### Molt only (v0.2)
 
-| Workload | memcached ops/s | Molt ops/s | p99 memcached | p99 Molt | RSS memcached | RSS Molt |
+Server: `molt -p 11311 -m 64 -t 8 --shards 8`.
+Client: `molt-bench` on the same machine, 32 connections, 10,000 keys.
+Fill: pre-filled keyspace; latency sampled every 16th operation.
+
+| Workload | Pipeline | Operations | Throughput | p50 | p99 | p999 |
 | --- | --- | --- | --- | --- | --- | --- |
-| W1 | TBD | TBD | TBD | TBD | TBD | TBD |
-| W2 | TBD | TBD | TBD | TBD | TBD | TBD |
-| W3 | TBD | TBD | TBD | TBD | TBD | TBD |
+| 90% get / 10% set, 100 B | 8 | 4,244,440 | 530,507 ops/s | 58 µs | 87 µs | 146 µs |
+| 50% get / 50% set, 100 B | 8 | 4,398,160 | 549,729 ops/s | 55 µs | 92 µs | 142 µs |
+| 100% get, 100 B | 16 | 7,468,704 | 933,478 ops/s | 33 µs | 56 µs | 149 µs |
+| 90% get / 10% set, 1 KiB | 8 | 4,312,312 | 539,001 ops/s | 57 µs | 86 µs | 104 µs |
 
-The scaffold is a single-mutex store, so it is expected to lose on multi-core
-throughput. The number is recorded anyway: it is the starting point for the
-concurrency milestone.
+**These are Molt-only numbers.** No memcached baseline was available on this
+machine, so no comparison is claimed. The client and server share the same
+machine, which also caps the results.
+
+### Baseline vs Molt
+
+Pending: install and pin memcached 1.6.x, then run the same workloads with
+`memtier_benchmark`. The acceptance targets above apply to that comparison.
 
 ## Report template
 

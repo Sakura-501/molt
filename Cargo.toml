@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/molt-bench",
     "crates/molt-core",
     "crates/molt-protocol",
     "crates/molt-server",
