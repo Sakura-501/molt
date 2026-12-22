@@ -7,9 +7,9 @@ compatible with the memcached protocol. It keeps the protocol and the data
 model that thousands of applications already depend on, and brings its own
 safe, observable and benchmarked engine.
 
-> **Status: early scaffold.** The text-protocol parser, a reference store and a
-> working TCP server are in place. The full plan lives in
-> [`docs/PLAN.md`](docs/PLAN.md).
+> **Status: v0.2.** Text and binary protocols, a sharded store with O(1)
+> amortized LRU and active expiration, CAS, configuration flags and integration
+> tests are in place. The full plan lives in [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Why "Molt"?
 
@@ -39,6 +39,7 @@ molt/
 │   ├── molt-core/       item store: TTL, CAS, arithmetic, eviction
 │   └── molt-server/     TCP front end and the `molt` binary
 ├── docs/                plan, architecture, compatibility, testing, benchmarks
+├── fuzz/                libFuzzer targets for both parsers
 └── .github/workflows/   CI
 ```
 
@@ -46,7 +47,7 @@ molt/
 
 ```sh
 cargo build --release
-cargo run --release -p molt-server
+cargo run --release -p molt-server -- -p 11211 -m 128 -t 4
 ```
 
 The server listens on `127.0.0.1:11211` by default:
@@ -55,7 +56,8 @@ The server listens on `127.0.0.1:11211` by default:
 printf 'set greeting 0 0 5\r\nhello\r\nget greeting\r\n' | nc 127.0.0.1 11211
 ```
 
-Configuration is via environment variables:
+Configuration accepts memcached-style flags (`molt --help` for the full list)
+and environment variables:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -63,11 +65,15 @@ Configuration is via environment variables:
 | `MOLT_MAX_BYTES` | `67108864` (64 MiB) | Store capacity |
 | `RUST_LOG` | unset | `tracing` filter, e.g. `molt=debug` |
 
+Common flags: `-l <addr>`, `-p <port>`, `-m <MiB>`, `-c <connections>`,
+`-t <threads>`, `-I <max item size>`, `-M` (disable evictions),
+`--shards <n>`, `--idle-timeout <secs>`.
+
 ## Compatibility
 
-The target is the memcached 1.6.x text protocol first, then the binary
-protocol. See [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) for the command
-matrix.
+Both the memcached 1.6.x text protocol and the core binary protocol are
+implemented. See [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) for the
+command matrix.
 
 ## Documentation
 

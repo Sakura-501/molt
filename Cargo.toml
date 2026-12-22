@@ -5,6 +5,7 @@ members = [
     "crates/molt-protocol",
     "crates/molt-server",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,11 +20,12 @@ categories = ["database-implementations", "network-programming"]
 [workspace.dependencies]
 bytes = "1.12"
 thiserror = "2"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "signal", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 molt-protocol = { path = "crates/molt-protocol" }
 molt-core = { path = "crates/molt-core" }
+proptest = "1"
 
 [profile.release]
 lto = "thin"

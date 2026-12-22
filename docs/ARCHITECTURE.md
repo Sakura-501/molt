@@ -79,10 +79,9 @@ struct Entry {
 
 ## Concurrency
 
-Current scaffold: one `Mutex<Store>` shared by all connection tasks. This is
-correct but serializes the whole cache.
-
-Target design:
+`ShardedStore` owns N `Mutex<Store>` shards, where N is the configured shard
+count rounded up to a power of two (default: CPU count). Keys are routed by
+hash:
 
 - Shard the store by key hash; `shards = next_power_of_two(available_parallelism)`.
 - Each shard is `Mutex<Shard>`; critical sections are pure memory operations and
@@ -165,11 +164,11 @@ Hit ratio is compared against memcached on the same access trace.
 
 ## Current scaffold vs target
 
-| Area | Scaffold | Target |
+| Area | Today | Target |
 | --- | --- | --- |
-| Protocol | Text P0, incremental | Text + binary + meta, full error parity |
-| Store | Single `Mutex<Store>` | N shards, SLRU, size classes |
-| Eviction | Linear scan | O(1) SLRU |
-| Expiry | Lazy only | Lazy + timer wheel |
-| Stats | Basic fields | memcached-compatible set |
-| Tests | Unit + integration | + property, model, differential, fuzz, soak |
+| Protocol | Text P0 + `cas` + binary core, incremental | Meta protocol, full error parity |
+| Store | `ShardedStore` with N `Mutex<Store>` shards | Size classes, SLRU |
+| Eviction | O(1) amortized lazy LRU | Segmented LRU |
+| Expiry | Lazy + deadline heap | Timer wheel |
+| Stats | memcached-compatible core + `settings` | `items`/`slabs` sections |
+| Tests | Unit, integration, property | + model, differential, fuzz, soak |

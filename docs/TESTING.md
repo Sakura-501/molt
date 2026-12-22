@@ -113,6 +113,7 @@ and fuzz tests matter more than line coverage.
 
 ## Current status
 
-Scaffold: 24 unit tests (11 parser + 13 store), 9 server integration tests,
-clippy clean. Property tests, the differential harness and fuzzing are
-scheduled for the testing milestone.
+Current: 71 tests pass (19 core including property tests, 21 protocol
+including binary and property tests, 9 configuration, 22 server integration),
+clippy clean. Fuzz targets are scaffolded under `fuzz/`; the differential
+harness and soak tests are still scheduled.

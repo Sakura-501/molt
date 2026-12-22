@@ -454,18 +454,21 @@ molt/
 
 已实现：
 
-- 文本协议 P0 命令解析：`get` `gets` `set` `add` `replace` `append` `prepend`
-  `delete` `incr` `decr` `touch` `stats` `version` `quit` `flush_all`；
+- 文本协议 P0 命令，以及 `cas`、`verbosity`、延迟 `flush_all`；
+- 二进制协议核心 opcode（get/set/add/replace/delete/incr/decr/append/prepend/
+  touch/gat/stat/noop/version/quit 及 quiet 变体）；
 - 增量解析、流水线、半包/粘包、`noreply`、错误恢复；
-- 单 `Mutex<Store>` 的存储引擎：TTL、CAS、算术、线性扫描淘汰、内存核算；
-- tokio TCP 服务、`stats` 基础字段、环境变量配置；
-- 单元测试、集成测试、CI、文档。
+- `ShardedStore` 分片存储：TTL + 过期堆、O(1) 均摊懒 LRU、CAS、算术、
+  内存核算、无淘汰模式；
+- tokio TCP 服务、memcached 兼容 `stats`（含 `settings`）、CLI 参数、
+  连接上限、空闲超时、优雅退出；
+- 单元测试、属性测试、集成测试、CI、文档、fuzz 目标脚手架。
 
 待实现（按里程碑）：
 
-- 二进制协议、`cas` 命令、meta 协议；
-- 分片并发、SLRU、尺寸分级、时间轮；
-- 差分测试、fuzz、官方套件、基准报告；
+- meta 协议、`stats items/slabs`、完整错误字符串对齐；
+- SLRU 分段淘汰、尺寸分级内存池、时间轮；
+- 与 memcached 的差分测试、官方套件、基准报告；
 - SASL/TLS/UDP（P2）。
 
 ## 附录 C：评审维度对照（参考）

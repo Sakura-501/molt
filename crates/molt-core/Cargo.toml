@@ -12,3 +12,6 @@ categories.workspace = true
 
 [dependencies]
 bytes.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

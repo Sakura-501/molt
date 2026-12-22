@@ -2,13 +2,15 @@
 //!
 //! The parser accepts bytes in arbitrary chunks and yields one [`Request`] at
 //! a time, which makes it suitable for pipelined TCP connections. The
-//! memcached text protocol is implemented today; the binary protocol is a
-//! later milestone (see `docs/COMPATIBILITY.md`).
+//! Both the memcached text protocol and the binary protocol are supported
+//! (see `docs/COMPATIBILITY.md`).
 //!
 //! Values are handed out as [`bytes::Bytes`], so the data block is sliced out
 //! of the read buffer instead of being copied.
 
 #![forbid(unsafe_code)]
+
+pub mod binary;
 
 use bytes::{Bytes, BytesMut};
 
@@ -51,6 +53,13 @@ pub enum Command {
         exptime: u32,
         value: Bytes,
     },
+    Cas {
+        key: Bytes,
+        flags: u32,
+        exptime: u32,
+        value: Bytes,
+        cas: u64,
+    },
     Delete {
         key: Bytes,
     },
@@ -65,6 +74,9 @@ pub enum Command {
     Touch {
         key: Bytes,
         exptime: u32,
+    },
+    Verbosity {
+        level: u32,
     },
     Stats {
         arg: Option<Bytes>,
@@ -99,8 +111,14 @@ pub enum ProtocolError {
 }
 
 #[derive(Debug)]
+enum PendingKind {
+    Storage(StorageOp),
+    Cas(u64),
+}
+
+#[derive(Debug)]
 struct PendingStorage {
-    op: StorageOp,
+    kind: PendingKind,
     key: Bytes,
     flags: u32,
     exptime: u32,
@@ -193,14 +211,24 @@ impl TextParser {
             return Err(error);
         }
 
-        Ok(Some(Request {
-            command: Command::Storage {
-                op: pending.op,
+        let command = match pending.kind {
+            PendingKind::Storage(op) => Command::Storage {
+                op,
                 key: pending.key,
                 flags: pending.flags,
                 exptime: pending.exptime,
                 value,
             },
+            PendingKind::Cas(cas) => Command::Cas {
+                key: pending.key,
+                flags: pending.flags,
+                exptime: pending.exptime,
+                value,
+                cas,
+            },
+        };
+        Ok(Some(Request {
+            command,
             noreply: pending.noreply,
         }))
     }
@@ -237,23 +265,25 @@ impl TextParser {
             || command == b"replace"
             || command == b"append"
             || command == b"prepend"
+            || command == b"cas"
         {
-            let op = if command == b"set" {
-                StorageOp::Set
-            } else if command == b"add" {
-                StorageOp::Add
-            } else if command == b"replace" {
-                StorageOp::Replace
-            } else if command == b"append" {
-                StorageOp::Append
-            } else {
-                StorageOp::Prepend
-            };
-
             let key = tokens.next().ok_or(ProtocolError::BadCommandLine)?;
             let flags = parse_u32(tokens.next())?;
             let exptime = parse_u32(tokens.next())?;
             let value_len = parse_usize(tokens.next())?;
+            let kind = if command == b"cas" {
+                PendingKind::Cas(parse_u64(tokens.next())?)
+            } else if command == b"set" {
+                PendingKind::Storage(StorageOp::Set)
+            } else if command == b"add" {
+                PendingKind::Storage(StorageOp::Add)
+            } else if command == b"replace" {
+                PendingKind::Storage(StorageOp::Replace)
+            } else if command == b"append" {
+                PendingKind::Storage(StorageOp::Append)
+            } else {
+                PendingKind::Storage(StorageOp::Prepend)
+            };
             let noreply = parse_noreply(&mut tokens)?;
 
             let mut error = validate_key(key).err();
@@ -266,7 +296,7 @@ impl TextParser {
             }
 
             self.pending = Some(PendingStorage {
-                op,
+                kind,
                 key: Bytes::copy_from_slice(key),
                 flags,
                 exptime,
@@ -313,6 +343,15 @@ impl TextParser {
                     key: Bytes::copy_from_slice(key),
                     exptime,
                 },
+                noreply,
+            }));
+        }
+
+        if command == b"verbosity" {
+            let level = parse_u32(tokens.next())?;
+            let noreply = parse_noreply(&mut tokens)?;
+            return Ok(Some(Request {
+                command: Command::Verbosity { level },
                 noreply,
             }));
         }
@@ -585,5 +624,77 @@ mod tests {
                 arg: Some(Bytes::from_static(b"items"))
             }
         );
+    }
+
+    #[test]
+    fn parses_cas_with_its_data_block() {
+        let requests = requests(b"cas k 3 0 2 42\r\nhi\r\n");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].command,
+            Command::Cas {
+                key: Bytes::from_static(b"k"),
+                flags: 3,
+                exptime: 0,
+                value: Bytes::from_static(b"hi"),
+                cas: 42,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_verbosity() {
+        let requests = requests(b"verbosity 2 noreply\r\n");
+        assert_eq!(requests[0].command, Command::Verbosity { level: 2 });
+        assert!(requests[0].noreply);
+    }
+}
+
+#[cfg(test)]
+mod property_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn drain(parser: &mut TextParser) -> Vec<Result<Option<Command>, ProtocolError>> {
+        let mut out = Vec::new();
+        for _ in 0..10_000 {
+            match parser.next_request() {
+                Ok(Some(request)) => out.push(Ok(Some(request.command))),
+                Ok(None) => break,
+                Err(error) => out.push(Err(error)),
+            }
+        }
+        out
+    }
+
+    proptest! {
+        #[test]
+        fn arbitrary_bytes_never_panic(data in proptest::collection::vec(any::<u8>(), 0..2048)) {
+            let mut parser = TextParser::new();
+            parser.feed(&data);
+            let _ = drain(&mut parser);
+        }
+
+        #[test]
+        fn chunking_does_not_change_the_parsed_commands(
+            data in proptest::collection::vec(any::<u8>(), 0..1024),
+            chunks in proptest::collection::vec(1_usize..64, 1..16),
+        ) {
+            let mut whole = TextParser::new();
+            whole.feed(&data);
+            let expected = drain(&mut whole);
+
+            let mut chunked = TextParser::new();
+            let mut offset = 0;
+            let mut index = 0;
+            while offset < data.len() {
+                let size = chunks[index % chunks.len()].min(data.len() - offset);
+                chunked.feed(&data[offset..offset + size]);
+                offset += size;
+                index += 1;
+            }
+            let actual = drain(&mut chunked);
+            prop_assert_eq!(actual, expected);
+        }
     }
 }

@@ -1,0 +1,29 @@
+[package]
+name = "molt-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+molt-protocol = { path = "../crates/molt-protocol" }
+
+[[bin]]
+name = "text_parser"
+path = "fuzz_targets/text_parser.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "binary_parser"
+path = "fuzz_targets/binary_parser.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
